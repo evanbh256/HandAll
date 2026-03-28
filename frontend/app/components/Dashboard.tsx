@@ -1,17 +1,18 @@
 import { useState, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { format, startOfWeek, addDays, isSameDay } from "date-fns";
-import { useAppStore } from "../store/useAppStore";
+import { useAppStore, CalendarEvent } from "../store/useAppStore";
 import { Card, CardHeader, CardTitle, CardContent } from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
-import { Plus, CheckCircle2, Calendar as CalendarIcon, Sparkles } from "lucide-react";
+import { Plus, CheckCircle2, Calendar as CalendarIcon, Sparkles, X, RotateCcw, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { cn } from "./ui/utils";
 import { toast } from "sonner";
+import { api } from "../utils/api";
 import WelcomeGuide from "./WelcomeGuide";
 import WeeklyCalendar from "./WeeklyCalendar";
 
@@ -22,6 +23,7 @@ export default function Dashboard() {
     userProfile,
     addEvent,
     updateEvent,
+    removeEvent,
     loadAppData,
     apiLoaded,
     pendingSuggestions,
@@ -36,7 +38,7 @@ export default function Dashboard() {
     date: format(new Date(), "yyyy-MM-dd"),
     startTime: "09:00",
     endTime: "10:00",
-    type: "assignment" as const,
+    type: "assignment" as CalendarEvent["type"],
   });
 
   // Load app data on first mount
@@ -117,6 +119,53 @@ export default function Dashboard() {
     if (event && !event.completed) {
       await updateEvent(eventId, { completed: true });
       toast.success(`XP earned! 🎉`);
+    }
+  };
+
+  const handleRemoveTask = async (eventId: string) => {
+    try {
+      await removeEvent(eventId);
+      toast.success("Task removed");
+    } catch (err) {
+      toast.error("Failed to remove task");
+    }
+  };
+
+  const handleReloadSimilarTask = async (event: CalendarEvent) => {
+    if (event.type !== "goal") return;
+
+    try {
+      // Find the goal this task relates to
+      const relatedGoal = userProfile.sideGoals.find(goal => 
+        event.title.toLowerCase().includes(goal.toLowerCase()) ||
+        event.description?.toLowerCase().includes(goal.toLowerCase())
+      );
+
+      if (!relatedGoal) {
+        toast.error("Could not determine related goal");
+        return;
+      }
+
+      // Call API to generate a new similar task
+      const result = await api.regenerateGoalTask({
+        goal: relatedGoal,
+        originalTask: {
+          title: event.title,
+          start: event.start,
+          end: event.end,
+          description: event.description
+        }
+      });
+
+      if (result.success && result.newTask) {
+        await addEvent(result.newTask);
+        await removeEvent(event.id);
+        toast.success("Similar task generated!");
+      } else {
+        toast.error("Failed to generate similar task");
+      }
+    } catch (err) {
+      toast.error("Failed to reload similar task");
     }
   };
 
@@ -366,15 +415,58 @@ export default function Dashboard() {
                           <div className="text-[10px] text-muted-foreground">
                             {format(new Date(event.start), "h:mm a")}
                           </div>
-                          {!event.completed && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-6 w-full mt-1 text-[10px] py-0 hidden group-hover:flex"
-                              onClick={() => handleCompleteTask(event.id)}
-                            >
-                              Complete
-                            </Button>
+                          {event.type === "goal" && !event.completed && (
+                            <div className="flex gap-1 mt-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-5 px-1 text-[9px]"
+                                onClick={() => handleCompleteTask(event.id)}
+                                title="Mark as completed"
+                              >
+                                <CheckCircle2 className="h-3 w-3" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-5 px-1 text-[9px]"
+                                onClick={() => handleReloadSimilarTask(event)}
+                                title="Get similar task"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-5 px-1 text-[9px] text-red-500 hover:text-red-600"
+                                onClick={() => handleRemoveTask(event.id)}
+                                title="Remove task"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
+                            </div>
+                          )}
+                          {event.type !== "goal" && !event.completed && (
+                            <div className="flex gap-1 mt-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-5 px-1 text-[9px]"
+                                onClick={() => handleCompleteTask(event.id)}
+                                title="Mark as completed"
+                              >
+                                <CheckCircle2 className="h-3 w-3" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-5 px-1 text-[9px] text-red-500 hover:text-red-600"
+                                onClick={() => handleRemoveTask(event.id)}
+                                title="Remove task"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
+                            </div>
                           )}
                         </div>
                       </div>

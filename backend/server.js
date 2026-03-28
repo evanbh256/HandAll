@@ -686,6 +686,79 @@ app.delete('/api/tasks/:id', async (req, res) => {
     res.json({ success: true });
 });
 
+// Regenerate similar goal task
+app.post('/api/regenerate-goal-task', async (req, res) => {
+  try {
+    const { goal, originalTask } = req.body;
+    if (!goal || !originalTask) {
+      return res.status(400).json({ error: 'Goal and originalTask required' });
+    }
+
+    // Get user profile for side goals
+    const user = await getUserWithCalendarSources(req.localUser.id);
+    const sideGoals = sideGoalsListFromUserRow(user);
+
+    if (!sideGoals.includes(goal)) {
+      return res.status(400).json({ error: 'Goal not found in user profile' });
+    }
+
+    // Generate new task using planner
+    const plannerPayload = {
+      user_id: String(req.localUser.id),
+      name: user.username || 'Student',
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      wake_time: user.wake_time || '07:00',
+      sleep_time: user.sleep_time || '23:00',
+      side_goals: [goal], // Only regenerate for this specific goal
+      motivation: user.motivation || 50,
+      horizon_days: 1, // Just need one day
+      events: [],
+      assignments: [],
+    };
+
+    const plannerRes = await fetch(`${PLANNER_URL}/plan-week`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plannerPayload),
+    });
+
+    if (!plannerRes.ok) {
+      return res.status(500).json({ error: 'Failed to generate new task' });
+    }
+
+    const plannerData = await plannerRes.json();
+    const goalTasks = plannerData.suggested_tasks?.filter(t => t.type === 'goal') || [];
+
+    if (goalTasks.length === 0) {
+      return res.status(500).json({ error: 'No goal tasks generated' });
+    }
+
+    // Use the first generated goal task
+    const newTask = goalTasks[0];
+
+    // Calculate duration from original task
+    const originalStart = new Date(originalTask.start);
+    const originalEnd = new Date(originalTask.end);
+    const durationMs = originalEnd.getTime() - originalStart.getTime();
+    const newStart = new Date(originalStart); // Use same time slot
+    const newEnd = new Date(newStart.getTime() + durationMs);
+
+    const finalTask = {
+      title: newTask.title,
+      start: newStart.toISOString(),
+      end: newEnd.toISOString(),
+      type: 'goal',
+      description: newTask.description,
+      xpValue: 30, // Goal task XP
+    };
+
+    res.json({ success: true, newTask: finalTask });
+  } catch (err) {
+    console.error('Regenerate goal task error:', err);
+    res.status(500).json({ error: 'Failed to regenerate goal task' });
+  }
+});
+
 app.get('*', (req, res) => {
   if (hasFrontendBuild) {
     return res.sendFile(frontendIndexFile);

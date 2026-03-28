@@ -477,5 +477,22 @@ export const api = {
     }
 
     return res.json();
-  }
+  },
+
+  regenerateGoalTask: async (payload: {
+    goal: string;
+    originalTask: {
+      title: string;
+      start: Date;
+      end: Date;
+      description?: string;
+    };
+  }) => {
+    const response = await fetch(`${API_BASE}/regenerate-goal-task`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return response.json();
+  },
 };
