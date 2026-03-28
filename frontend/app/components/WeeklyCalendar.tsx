@@ -10,19 +10,23 @@ import {
   setHours,
   setMinutes,
 } from "date-fns";
-import { ChevronLeft, ChevronRight, Clock } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock, CheckCircle2, Trash2 } from "lucide-react";
 import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { useAppStore, CalendarEvent } from "../store/useAppStore";
 import { cn } from "./ui/utils";
+import { toast } from "sonner";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const DAYS_IN_WEEK = 7;
 
 export default function WeeklyCalendar() {
-  const { events, userProfile } = useAppStore();
+  const { events, updateEvent, removeEvent } = useAppStore();
   const [currentWeekStart, setCurrentWeekStart] = useState(
     startOfWeek(new Date(), { weekStartsOn: 0 })
   );
+  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const [showEventDialog, setShowEventDialog] = useState(false);
 
   const weekDays = useMemo(() => {
     return Array.from({ length: DAYS_IN_WEEK }, (_, i) =>
@@ -38,6 +42,28 @@ export default function WeeklyCalendar() {
 
   const navigateToday = () => {
     setCurrentWeekStart(startOfWeek(new Date(), { weekStartsOn: 0 }));
+  };
+
+  const handleCompleteEvent = async (event: CalendarEvent) => {
+    try {
+      await updateEvent(event.id, { completed: true });
+      toast.success("Assignment marked as completed! 🎉");
+      setShowEventDialog(false);
+      setSelectedEvent(null);
+    } catch (err) {
+      toast.error("Failed to complete assignment");
+    }
+  };
+
+  const handleRemoveEvent = async (event: CalendarEvent) => {
+    try {
+      await removeEvent(event.id);
+      toast.success("Assignment removed");
+      setShowEventDialog(false);
+      setSelectedEvent(null);
+    } catch (err) {
+      toast.error("Failed to remove assignment");
+    }
   };
 
   // Keyboard navigation
@@ -201,6 +227,10 @@ export default function WeeklyCalendar() {
                   .map((event) => (
                     <div
                       key={event.id}
+                      onClick={() => {
+                        setSelectedEvent(event);
+                        setShowEventDialog(true);
+                      }}
                       className={cn(
                         "absolute left-1 right-1 rounded-md border-l-4 p-1.5 text-[10px] leading-tight overflow-hidden shadow-sm z-10 hover:z-20 transition-all cursor-pointer hover:ring-2 hover:ring-primary/20",
                         getEventColorClass(event.type),
@@ -241,6 +271,73 @@ export default function WeeklyCalendar() {
           </div>
         </div>
       </div>
+
+      {/* Event Details Dialog */}
+      <Dialog open={showEventDialog} onOpenChange={setShowEventDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Assignment Details</DialogTitle>
+          </DialogHeader>
+          {selectedEvent && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="font-semibold text-lg mb-2">{selectedEvent.title}</h3>
+                <div className="space-y-2 text-sm">
+                  <p>
+                    <span className="text-muted-foreground">Type:</span>{" "}
+                    <span className="font-medium">
+                      {selectedEvent.type.charAt(0).toUpperCase() +
+                        selectedEvent.type.slice(1)}
+                    </span>
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Date:</span>{" "}
+                    <span className="font-medium">
+                      {format(new Date(selectedEvent.start), "EEEE, MMMM d, yyyy")}
+                    </span>
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Time:</span>{" "}
+                    <span className="font-medium">
+                      {format(new Date(selectedEvent.start), "h:mm a")} -{" "}
+                      {format(new Date(selectedEvent.end), "h:mm a")}
+                    </span>
+                  </p>
+                  {selectedEvent.description && (
+                    <p>
+                      <span className="text-muted-foreground">Description:</span>{" "}
+                      <span className="font-medium">{selectedEvent.description}</span>
+                    </p>
+                  )}
+                  {selectedEvent.completed && (
+                    <p className="text-green-600 font-medium">✓ Completed</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-4">
+                {!selectedEvent.completed && (
+                  <Button
+                    onClick={() => handleCompleteEvent(selectedEvent)}
+                    className="flex-1"
+                  >
+                    <CheckCircle2 className="mr-2 h-4 w-4" />
+                    Mark Completed
+                  </Button>
+                )}
+                <Button
+                  variant="destructive"
+                  onClick={() => handleRemoveEvent(selectedEvent)}
+                  className="flex-1"
+                >
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Remove
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
