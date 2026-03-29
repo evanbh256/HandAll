@@ -1693,10 +1693,16 @@ app.post('/api/calendar-imports', async (req, res) => {
       active_calendar_source_url: trimmed,
     });
   } catch (error) {
-    console.error('Calendar import persistence error:', error);
+    const errMsg = error instanceof Error ? error.message : String(error);
+    const errStack = error instanceof Error ? error.stack : undefined;
+    console.error('[handall:calendar] POST /api/calendar-imports failed:', errMsg);
+    if (errStack) {
+      console.error(errStack);
+    }
     res.status(500).json({
       error: 'Failed to persist calendar import',
-      details: error instanceof Error ? error.message : String(error)
+      details: errMsg,
+      code: 'CALENDAR_IMPORT_PERSIST',
     });
   }
 });

@@ -593,18 +593,40 @@ export const api = {
     }>;
   }) {
     const headers = await getAuthHeaders();
-    const res = await fetch('/api/calendar-imports', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    });
-
-    if (!res.ok) {
-      const errorData = await res.json().catch(() => null);
-      throw new Error(errorData?.error || 'Failed to save calendar import breakdown');
+    let res: Response;
+    try {
+      res = await fetch("/api/calendar-imports", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      const isNetwork =
+        err instanceof TypeError ||
+        (err instanceof Error &&
+          (/Failed to fetch|network|ECONNREFUSED|Load failed/i.test(err.message) ||
+            err.name === "AbortError"));
+      if (isNetwork) {
+        throw new Error(
+          "Cannot reach the HandAll API (connection refused). Start the Node server: from repo root run `npm run dev` or `npm run dev:api` (expects API on port 3001 with Vite proxy).",
+        );
+      }
+      throw err instanceof Error ? err : new Error(String(err));
     }
 
-    return res.json();
+    const body = await res.json().catch(() => null as Record<string, unknown> | null);
+    if (!res.ok) {
+      const msg =
+        typeof body?.error === "string" && body.error
+          ? body.error
+          : `Calendar import failed (HTTP ${res.status})`;
+      const details = typeof body?.details === "string" && body.details ? ` ${body.details}` : "";
+      const code =
+        typeof body?.code === "string" && body.code ? ` [${body.code}]` : "";
+      throw new Error(`${msg}${details}${code}`.trim());
+    }
+
+    return body;
   },
 
   async runWeeklySync(payload: {
