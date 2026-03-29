@@ -7,7 +7,7 @@
     "build": "npm --prefix frontend run build",
     "serve": "npm --prefix backend start",
     "start": "npm run dev",
-    "dev:api": "npm --prefix backend start",
+    "dev:api": "npm --prefix backend install --no-audit --no-fund && npm --prefix backend start",
     "dev:web": "npm --prefix frontend run dev",
     "dev:ai": "powershell -ExecutionPolicy Bypass -File scripts\\start-ai.ps1",
     "install-all": "npm run setup",
