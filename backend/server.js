@@ -35,7 +35,8 @@ dotenv.config({ path: frontendEnvFile });
 dotenv.config(); // cwd fallback (e.g. backend/.env)
 
 const app = express();
-const PORT = 3001;
+const PORT = Number(process.env.PORT || 3001);
+const HOST = process.env.HOST || '0.0.0.0';
 
 // Supabase JS auth.validateUserToken expects the project URL + anon (publishable) key.
 // Support common .env spellings: SUPABASE_ANON_KEY, SUPABASE_KEY, VITE_SUPABASE_*.
@@ -2524,6 +2525,6 @@ app.get('*', (req, res) => {
   });
 });
 
-app.listen(PORT, () => {
-  console.log(`Server running at http://localhost:${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`Server running at http://${HOST}:${PORT}`);
 });
