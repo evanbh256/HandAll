@@ -1067,7 +1067,13 @@ app.post('/api/goals/nearby-events', async (req, res) => {
   try {
     const db = await getDB();
     const user = await db.get('SELECT * FROM users WHERE id = ?', req.localUser.id);
-    const sideGoals = sideGoalsListFromUserRow(user);
+    
+    // If request body provides sideGoals, use those (temporary override)
+    // otherwise use the user's saved profile goals.
+    const sideGoals = Array.isArray(req.body?.sideGoals) 
+      ? req.body.sideGoals 
+      : sideGoalsListFromUserRow(user);
+      
     const cappedGoals = sideGoals.slice(0, 5);
     const funLimit = Math.min(10, GOALS_FIRECRAWL_MAX_RESULTS_PER_USE);
     const remainingBudget = Math.max(0, GOALS_FIRECRAWL_MAX_RESULTS_PER_USE - funLimit);

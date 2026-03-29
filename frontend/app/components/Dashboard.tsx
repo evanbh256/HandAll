@@ -196,7 +196,10 @@ export default function Dashboard() {
                   <span className="font-black uppercase tracking-widest text-[9px]">Assistant</span>
                 </button>
               </DialogTrigger>
-              <DialogContent className="sm:max-w-[500px] h-[600px] border-none rounded-[3rem] bg-card/98 backdrop-blur-3xl shadow-4xl flex flex-col p-0 overflow-hidden">
+              <DialogContent 
+                overlayClassName="bg-transparent"
+                className="sm:max-w-[500px] h-[600px] border-none rounded-[3rem] bg-card/60 backdrop-blur-xl shadow-4xl flex flex-col p-0 overflow-hidden"
+              >
                 <div className="p-10 border-b border-white/5 bg-white/2">
                   <h2 className="text-3xl font-black tracking-tighter">Let's Chat.</h2>
                   <p className="opacity-40 font-medium text-sm">Refine your experience.</p>
