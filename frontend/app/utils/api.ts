@@ -90,6 +90,11 @@ export interface NearbyGoalEventGroup {
   results: NearbyGoalEventResult[];
 }
 
+export interface GoalEventSearchSnapshot {
+  searchId?: number;
+  filePath?: string;
+}
+
 export interface GoalEventRecommendation extends NearbyGoalEventResult {
   reason: string;
   task_title: string;
@@ -515,8 +520,11 @@ export const api = {
   async fetchNearbyGoalEvents(params: {
     location: string;
     country?: string;
+    sideGoals?: string[];
   }): Promise<{
     success: boolean;
+    searchId?: number;
+    filePath?: string;
     location: string;
     country: string;
     goals: string[];

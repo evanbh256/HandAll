@@ -28,6 +28,7 @@ const frontendDistDir = path.join(__dirname, '../frontend/dist');
 const frontendIndexFile = path.join(frontendDistDir, 'index.html');
 const hasFrontendBuild = fs.existsSync(frontendIndexFile);
 const calendarImportsDir = path.join(__dirname, 'imports', 'generated');
+const goalEventSearchesDir = path.join(__dirname, 'imports', 'generated');
 
 // Load env: repo root first (shared), then optional frontend/.env (Vite-style names).
 dotenv.config({ path: rootEnvFile });
@@ -61,6 +62,7 @@ if (hasFrontendBuild) {
 }
 
 fs.mkdirSync(calendarImportsDir, { recursive: true });
+fs.mkdirSync(goalEventSearchesDir, { recursive: true });
 
 const PLANNER_URL = (process.env.HANDALL_PLANNER_URL || 'http://127.0.0.1:8011').replace(/\/$/, '');
 const FIRECRAWL_API_KEY = process.env.FIRECRAWL_API_KEY || '';
@@ -951,6 +953,47 @@ function dedupeFirecrawlResults(items) {
   });
 }
 
+function safeSnapshotStem(input, fallback = 'snapshot') {
+  return String(input || '')
+    .replace(/^file:\/\//, '')
+    .replace(/[^a-zA-Z0-9-_]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80) || fallback;
+}
+
+async function persistGoalEventSearchSnapshot({
+  db,
+  userId,
+  location,
+  country,
+  goals,
+  payload,
+}) {
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const safeLocation = safeSnapshotStem(location, 'goal-events');
+  const fileName = `${timestamp}-${safeLocation}-goal-events.json`;
+  const relativePath = path.join('backend', 'imports', 'generated', fileName);
+  const absolutePath = path.join(goalEventSearchesDir, fileName);
+
+  fs.writeFileSync(absolutePath, JSON.stringify(payload, null, 2), 'utf8');
+
+  const result = await db.run(
+    `INSERT INTO goal_event_searches (user_id, location, country, goals_json, file_path, payload_json)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    userId,
+    location,
+    country,
+    JSON.stringify(goals || []),
+    relativePath,
+    JSON.stringify(payload),
+  );
+
+  return {
+    searchId: result?.lastID ?? result?.lastInsertRowid,
+    filePath: relativePath,
+  };
+}
+
 async function searchFirecrawlEvents({ query, location, country = 'US', limit = 5 }) {
   if (!FIRECRAWL_API_KEY) {
     throw new Error('FIRECRAWL_API_KEY is not configured on the server.');
@@ -1207,17 +1250,42 @@ app.post('/api/goals/nearby-events', async (req, res) => {
       });
     }
 
-    res.json({
-      success: true,
+    const funEvents = dedupeFirecrawlResults(
+      funRawResults.map((item) => normalizeFirecrawlSearchResult(item, 'fun')),
+    );
+
+    const payload = {
       location,
       country,
       goals: sideGoals,
       cappedGoals,
       resultBudget: GOALS_FIRECRAWL_MAX_RESULTS_PER_USE,
       funQuery,
-      funEvents: dedupeFirecrawlResults(
-        funRawResults.map((item) => normalizeFirecrawlSearchResult(item, 'fun')),
-      ),
+      funEvents,
+      goalEventGroups,
+      searchedAt: new Date().toISOString(),
+    };
+
+    const persisted = await persistGoalEventSearchSnapshot({
+      db,
+      userId: req.localUser.id,
+      location,
+      country,
+      goals: sideGoals,
+      payload,
+    });
+
+    res.json({
+      success: true,
+      searchId: persisted.searchId,
+      filePath: persisted.filePath,
+      location,
+      country,
+      goals: sideGoals,
+      cappedGoals,
+      resultBudget: GOALS_FIRECRAWL_MAX_RESULTS_PER_USE,
+      funQuery,
+      funEvents,
       goalEventGroups,
     });
   } catch (error) {
@@ -2057,14 +2125,15 @@ app.post('/api/tasks', async (req, res) => {
     const externalId = randomUUID();
     console.log('Adding task:', title, 'for user:', localUserId);
     const result = await db.run(
-      'INSERT INTO tasks (user_id, external_id, title, description, start_time, end_time, type, status) VALUES (?, ?, ?, ?, ?, ?, ?, "Accepted")',
+      'INSERT INTO tasks (user_id, external_id, title, description, start_time, end_time, type, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       localUserId,
       externalId,
       title,
       description,
       start,
       end,
-      type
+      type,
+      'Accepted'
     );
     const newId = result?.lastID ?? result?.lastInsertRowid;
     console.log('Task added with ID:', newId, 'external_id:', externalId);

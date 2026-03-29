@@ -184,6 +184,17 @@ async function initPostgres() {
       created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS goal_event_searches (
+      id BIGSERIAL PRIMARY KEY,
+      user_id BIGINT NOT NULL REFERENCES users(id),
+      location TEXT NOT NULL,
+      country TEXT DEFAULT 'US',
+      goals_json TEXT NOT NULL,
+      file_path TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE TABLE IF NOT EXISTS ai_planning_items (
       id BIGSERIAL PRIMARY KEY,
       user_id BIGINT NOT NULL REFERENCES users(id),
@@ -247,6 +258,7 @@ async function initPostgres() {
     CREATE INDEX IF NOT EXISTS idx_ai_planning_user ON ai_planning_items(user_id);
     CREATE INDEX IF NOT EXISTS idx_ai_planning_assignment ON ai_planning_items(assignment_external_id);
     CREATE INDEX IF NOT EXISTS idx_ai_cache_event_user_hash ON ai_cache_event_class(user_id, content_hash);
+    CREATE INDEX IF NOT EXISTS idx_goal_event_searches_user_created ON goal_event_searches(user_id, created_at DESC);
   `);
 
   const user = await db.get('SELECT * FROM users LIMIT 1');
@@ -318,6 +330,18 @@ async function initSqlite() {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(user_id) REFERENCES users(id)
     );
+
+    CREATE TABLE IF NOT EXISTS goal_event_searches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      location TEXT NOT NULL,
+      country TEXT DEFAULT 'US',
+      goals_json TEXT NOT NULL,
+      file_path TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id)
+    );
   `);
 
   await db.exec('ALTER TABLE users ADD COLUMN auth_user_id TEXT').catch(() => {});
@@ -333,6 +357,7 @@ async function initSqlite() {
   await db.exec('ALTER TABLE tasks ADD COLUMN planner_source_url TEXT').catch(() => {});
   await db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_calendar_sources_user_url ON calendar_sources(user_id, url)').catch(() => {});
   await db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_auth_user_id ON users(auth_user_id)');
+  await db.exec('CREATE INDEX IF NOT EXISTS idx_goal_event_searches_user_created ON goal_event_searches(user_id, created_at DESC)').catch(() => {});
   await db.exec('ALTER TABLE users ADD COLUMN side_goals_json TEXT').catch(() => {});
   await db.exec('ALTER TABLE users ADD COLUMN motivation INTEGER DEFAULT 50').catch(() => {});
   await db.exec("ALTER TABLE users ADD COLUMN active_calendar_source_url TEXT DEFAULT ''").catch(() => {});

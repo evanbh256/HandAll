@@ -8,6 +8,7 @@ _MODULES = (
     "google.oauth2",
     "googleapiclient.discovery",
     "langchain_openai",
+    "psycopg",
     "tzdata",
 )
 
