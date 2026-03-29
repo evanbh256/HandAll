@@ -90,13 +90,25 @@ def upsert_user_profile(
 
 
 def get_calendar_service():
-    credentials = service_account.Credentials.from_service_account_file(
-        os.environ.get(
-            "GOOGLE_SERVICE_ACCOUNT_FILE",
-            str(Path(__file__).resolve().parents[1] / "backend" / "credentials" / "google-service-account.json"),
-        ),
-        scopes=["https://www.googleapis.com/auth/calendar"],
-    )
+    raw_json = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+    credentials = None
+    if raw_json:
+        try:
+            info = json.loads(raw_json)
+        except json.JSONDecodeError:
+            info = json.loads(raw_json.replace("\\n", "\n"))
+        credentials = service_account.Credentials.from_service_account_info(
+            info,
+            scopes=["https://www.googleapis.com/auth/calendar"],
+        )
+    else:
+        credentials = service_account.Credentials.from_service_account_file(
+            os.environ.get(
+                "GOOGLE_SERVICE_ACCOUNT_FILE",
+                str(Path(__file__).resolve().parents[1] / "backend" / "credentials" / "google-service-account.json"),
+            ),
+            scopes=["https://www.googleapis.com/auth/calendar"],
+        )
     return build("calendar", "v3", credentials=credentials)
 
 
