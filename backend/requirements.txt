@@ -2,9 +2,11 @@ fastapi
 uvicorn[standard]
 langchain
 langgraph
-langchain-google-genai
+langchain-openai
+openai
 supabase
 google-api-python-client
 google-auth
 pydantic
 tzdata
+psycopg[binary]

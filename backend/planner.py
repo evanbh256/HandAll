@@ -8,10 +8,10 @@ from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from langchain_core.messages import HumanMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_openai import ChatOpenAI
 
-from backend.llm_client import get_gemini_chat_model
-from backend.llm_usage import log_llm_chat_completion, log_llm_fallback
+from backend.llm_client import get_openai_chat_model
+from backend.llm_usage import invoke_openai_chat, log_llm_fallback
 
 
 def _get_timezone(timezone_name: str):
@@ -60,8 +60,8 @@ def _extract_json_object(text: str) -> Optional[Any]:
         return None
 
 
-def _get_planner_model() -> Optional[ChatGoogleGenerativeAI]:
-    return get_gemini_chat_model(temperature=0.28)
+def _get_planner_model() -> Optional[ChatOpenAI]:
+    return get_openai_chat_model(temperature=0.28)
 
 
 def _heuristic_assignment_hours(title: str, description: str) -> int:
@@ -99,7 +99,7 @@ def _estimate_assignment_hours(assignments: List[Dict[str, Any]]) -> Dict[str, D
     if not model:
         log_llm_fallback(
             "planner._estimate_assignment_hours",
-            "GOOGLE_API_KEY missing or Gemini chat model unavailable",
+            "OPENAI_API_KEY missing or OpenAI chat model unavailable",
         )
         return fallback
 
@@ -124,8 +124,7 @@ def _estimate_assignment_hours(assignments: List[Dict[str, Any]]) -> Dict[str, D
     )
 
     try:
-        response = model.invoke([HumanMessage(content=prompt)])
-        log_llm_chat_completion(response, "planner._estimate_assignment_hours")
+        response = invoke_openai_chat(model, [HumanMessage(content=prompt)], "planner._estimate_assignment_hours")
         parsed = _extract_json_object(str(response.content))
         if not isinstance(parsed, list):
             log_llm_fallback(
@@ -185,7 +184,7 @@ def _generate_ai_suggestions(side_goals: List[str], motivation: int) -> Dict[str
     if not model:
         log_llm_fallback(
             "planner._generate_ai_suggestions",
-            "GOOGLE_API_KEY missing or Gemini chat model unavailable",
+            "OPENAI_API_KEY missing or OpenAI chat model unavailable",
         )
         return {"goal": fallback_goal, "free_time": fallback_free}
 
@@ -201,8 +200,7 @@ def _generate_ai_suggestions(side_goals: List[str], motivation: int) -> Dict[str
     )
 
     try:
-        response = model.invoke([HumanMessage(content=prompt)])
-        log_llm_chat_completion(response, "planner._generate_ai_suggestions")
+        response = invoke_openai_chat(model, [HumanMessage(content=prompt)], "planner._generate_ai_suggestions")
         parsed = _extract_json_object(str(response.content))
         if not isinstance(parsed, dict):
             log_llm_fallback(
@@ -223,6 +221,157 @@ def _generate_ai_suggestions(side_goals: List[str], motivation: int) -> Dict[str
             f"exception: {exc!s}"[:300],
         )
         return {"goal": fallback_goal, "free_time": fallback_free}
+
+
+def recommend_goal_events(payload: Dict[str, Any]) -> Dict[str, Any]:
+    location = str(payload.get("location") or "").strip()
+    side_goals = [
+        str(goal).strip()
+        for goal in (payload.get("side_goals") or [])
+        if isinstance(goal, str) and str(goal).strip()
+    ]
+    fun_events = [
+        item for item in (payload.get("fun_events") or []) if isinstance(item, dict)
+    ]
+    goal_groups = [
+        item for item in (payload.get("goal_event_groups") or []) if isinstance(item, dict)
+    ]
+    motivation = max(0, min(int(payload.get("motivation") or 50), 100))
+
+    fallback_fun = next((item for item in fun_events if item.get("title")), None)
+    fallback_goal = None
+    for group in goal_groups:
+        results = group.get("results") or []
+        if isinstance(results, list):
+          fallback_goal = next((item for item in results if isinstance(item, dict) and item.get("title")), None)
+        if fallback_goal:
+          break
+
+    def _build_output(item: Optional[Dict[str, Any]], *, kind: str, goal_name: str = "") -> Optional[Dict[str, Any]]:
+        if not item:
+            return None
+        title = str(item.get("title") or "").strip()
+        description = str(item.get("description") or "").strip()
+        url = str(item.get("url") or "").strip()
+        if kind == "fun":
+            task_title = f"Try: {title}"
+            task_type = "freetime"
+            duration = 90
+            reason = "Good low-pressure option for fun and recovery."
+        else:
+            prefix = f"{goal_name}: " if goal_name and goal_name.lower() not in title.lower() else ""
+            task_title = f"{prefix}{title}"
+            task_type = "goal"
+            duration = 75
+            reason = "Directly supports one of your current side goals."
+        return {
+            "title": title,
+            "description": description,
+            "url": url,
+            "goal": goal_name or item.get("goal"),
+            "kind": kind,
+            "task_title": task_title,
+            "task_description": (
+                f"{description or title}\n\nSuggested from nearby events in {location}."
+                + (f"\nLearn more: {url}" if url else "")
+            ).strip(),
+            "task_type": task_type,
+            "suggested_duration_minutes": duration,
+            "reason": reason,
+        }
+
+    fallback = {
+        "fun_event": _build_output(fallback_fun, kind="fun"),
+        "goal_event": _build_output(
+            fallback_goal,
+            kind="goal",
+            goal_name=str((fallback_goal or {}).get("goal") or ""),
+        ),
+    }
+
+    model = _get_planner_model()
+    if not model or (not fun_events and not goal_groups):
+        log_llm_fallback(
+            "planner.recommend_goal_events",
+            "Gemini unavailable or no goal-event search results available",
+        )
+        return fallback
+
+    prompt = (
+        "You are selecting nearby event ideas for a student planner. "
+        "Pick exactly one fun event and exactly one goal-supporting event from the provided search results. "
+        "A fun event should be relaxing, social, or enjoyable. "
+        "A goal-supporting event should most strongly help one of the listed side goals. "
+        "Return only valid JSON with keys fun_event and goal_event. "
+        "Each should be an object containing: title, reason, task_title, task_description, "
+        "task_type, suggested_duration_minutes, url, goal. "
+        "Use task_type='freetime' for fun_event and task_type='goal' for goal_event. "
+        "Keep suggested_duration_minutes between 45 and 120. "
+        "Do not invent titles that are not in the candidate list.\n\n"
+        f"location={location}\n"
+        f"motivation={motivation}\n"
+        f"side_goals={json.dumps(side_goals)}\n"
+        f"fun_events={json.dumps(fun_events, indent=2)}\n"
+        f"goal_event_groups={json.dumps(goal_groups, indent=2)}"
+    )
+
+    try:
+        response = model.invoke([HumanMessage(content=prompt)])
+        log_llm_chat_completion(response, "planner.recommend_goal_events")
+        parsed = _extract_json_object(str(response.content))
+        if not isinstance(parsed, dict):
+            log_llm_fallback(
+                "planner.recommend_goal_events",
+                "response not a JSON object; using first-result fallback",
+            )
+            return fallback
+
+        def _merge(kind: str, fallback_item: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+            candidate = parsed.get(f"{kind}_event")
+            if not isinstance(candidate, dict):
+                return fallback_item
+            title = str(candidate.get("title") or "").strip()
+            if not title:
+                return fallback_item
+
+            pool: List[Dict[str, Any]]
+            goal_name = str(candidate.get("goal") or "").strip()
+            if kind == "fun":
+                pool = fun_events
+            else:
+                pool = []
+                for group in goal_groups:
+                    results = group.get("results") or []
+                    if isinstance(results, list):
+                        for result in results:
+                            if isinstance(result, dict):
+                                pool.append({ **result, "goal": group.get("goal") })
+
+            matched = next(
+                (item for item in pool if str(item.get("title") or "").strip().lower() == title.lower()),
+                None,
+            )
+            base = _build_output(matched or {"title": title, "description": candidate.get("task_description") or "", "url": candidate.get("url") or "", "goal": goal_name}, kind=kind, goal_name=goal_name or str((matched or {}).get("goal") or ""))
+            if not base:
+                return fallback_item
+            base["reason"] = str(candidate.get("reason") or base["reason"]).strip()
+            base["task_title"] = str(candidate.get("task_title") or base["task_title"]).strip()
+            base["task_description"] = str(candidate.get("task_description") or base["task_description"]).strip()
+            duration = candidate.get("suggested_duration_minutes")
+            if isinstance(duration, (int, float)):
+                base["suggested_duration_minutes"] = max(45, min(120, int(round(duration))))
+            return base
+
+        return {
+            "fun_event": _merge("fun", fallback["fun_event"]),
+            "goal_event": _merge("goal", fallback["goal_event"]),
+        }
+    except Exception as exc:
+        log_llm_fallback(
+            "planner.recommend_goal_events",
+            f"exception: {exc!s}"[:300],
+        )
+        return fallback
 
 
 def _normalize_assignments(
@@ -341,6 +490,21 @@ def _usable_gap_fraction(motivation: int) -> float:
     return 0.64
 
 
+def _normalize_scheduling_prefs(raw: Any) -> Dict[str, str]:
+    """Subset of keys: earliest_work_time, latest_work_time, sunday_earliest_work_time (HH:MM)."""
+    if not isinstance(raw, dict):
+        return {}
+    out: Dict[str, str] = {}
+    for k in ("earliest_work_time", "latest_work_time", "sunday_earliest_work_time"):
+        v = raw.get(k)
+        if isinstance(v, str) and re.match(r"^\d{1,2}:\d{2}$", v.strip()):
+            parts = v.strip().split(":")
+            h, m = int(parts[0]), int(parts[1])
+            if 0 <= h <= 23 and 0 <= m <= 59:
+                out[k] = f"{h:02d}:{m:02d}"
+    return out
+
+
 def _calculate_usable_slots(
     busy_intervals: List[Dict[str, datetime]],
     tz: ZoneInfo,
@@ -349,9 +513,11 @@ def _calculate_usable_slots(
     plan_start: datetime,
     horizon_days: int,
     motivation: int = 50,
+    scheduling_prefs: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     wake = _parse_time(wake_time, "07:00")
     sleep = _parse_time(sleep_time, "23:00")
+    sp = _normalize_scheduling_prefs(scheduling_prefs)
     slots: List[Dict[str, Any]] = []
     frac = _usable_gap_fraction(motivation)
 
@@ -361,8 +527,19 @@ def _calculate_usable_slots(
 
     for day_offset in range(horizon_days):
         day = (plan_start + timedelta(days=day_offset)).date()
-        day_start = datetime.combine(day, wake, tzinfo=tz)
+        day_weekday = day.weekday()  # Mon=0 .. Sun=6
+        effective_wake = wake
+        if sp.get("earliest_work_time"):
+            effective_wake = max(effective_wake, _parse_time(sp["earliest_work_time"], "07:00"))
+        if day_weekday == 6 and sp.get("sunday_earliest_work_time"):
+            effective_wake = max(effective_wake, _parse_time(sp["sunday_earliest_work_time"], "07:00"))
+
+        day_start = datetime.combine(day, effective_wake, tzinfo=tz)
         day_end = datetime.combine(day, sleep, tzinfo=tz)
+        if sp.get("latest_work_time"):
+            latest_t = _parse_time(sp["latest_work_time"], "23:00")
+            latest_dt = datetime.combine(day, latest_t, tzinfo=tz)
+            day_end = min(day_end, latest_dt)
 
         if day_offset == 0 and plan_start > day_start:
             day_start = plan_start
@@ -682,6 +859,7 @@ def generate_weekly_plan(payload: Dict[str, Any]) -> Dict[str, Any]:
         )
 
     busy_intervals = _build_busy_intervals(events, tz, plan_start, plan_end)
+    scheduling_prefs = _normalize_scheduling_prefs(payload.get("scheduling_prefs"))
     usable_slots = _calculate_usable_slots(
         busy_intervals,
         tz,
@@ -690,6 +868,7 @@ def generate_weekly_plan(payload: Dict[str, Any]) -> Dict[str, Any]:
         plan_start,
         horizon_days,
         motivation,
+        scheduling_prefs if scheduling_prefs else None,
     )
 
     suggestions: List[Dict[str, Any]] = []
@@ -1013,5 +1192,6 @@ def generate_weekly_plan(payload: Dict[str, Any]) -> Dict[str, Any]:
             "planner_recovery_gaps_skipped_no_slot": int(pacing_state.get("recovery_gaps_skipped_no_slot", 0)),
             "planner_recovery_gap_minutes_total": int(pacing_state.get("recovery_gap_minutes_total", 0)),
             "heavy_minutes_before_recovery_gap_rule": _heavy_work_minutes_before_recovery_gap(motivation),
+            "scheduling_prefs": scheduling_prefs,
         },
     }
