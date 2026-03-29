@@ -19,6 +19,12 @@ function isLikelyLocalPostgres(url) {
   return /localhost|127\.0\.0\.1/i.test(url);
 }
 
+function stripSslMode(url) {
+  return url
+    .replace(/([?&])sslmode=[^&]*&?/i, (match, prefix) => (prefix === '?' ? '?' : ''))
+    .replace(/[?&]$/g, '');
+}
+
 function convertPlaceholders(sql) {
   let index = 0;
   return sql.replace(/\?/g, () => `$${++index}`);
@@ -118,8 +124,9 @@ class PgCompatDb {
 
 async function initPostgres() {
   const databaseUrl = process.env.DATABASE_URL || '';
+  const sanitizedUrl = stripSslMode(databaseUrl);
   const pool = new Pool({
-    connectionString: databaseUrl,
+    connectionString: sanitizedUrl,
     ssl: databaseUrl && !isLikelyLocalPostgres(databaseUrl)
       ? { rejectUnauthorized: false }
       : false,
