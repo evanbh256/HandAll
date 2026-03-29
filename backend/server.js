@@ -61,6 +61,21 @@ if (hasFrontendBuild) {
   app.use(express.static(frontendDistDir));
 }
 
+app.get('/env.js', (_req, res) => {
+  const clientEnv = {
+    VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
+    VITE_SUPABASE_ANON_KEY:
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_KEY ||
+      '',
+  };
+
+  res.type('application/javascript').send(
+    `window.__HANDALL_ENV__ = ${JSON.stringify(clientEnv)};`,
+  );
+});
+
 fs.mkdirSync(calendarImportsDir, { recursive: true });
 
 const PLANNER_URL = (process.env.HANDALL_PLANNER_URL || 'http://127.0.0.1:8011').replace(/\/$/, '');
