@@ -172,7 +172,7 @@ export default function Dashboard() {
   return (
     <div
       className={cn(
-        "h-screen transition-all duration-1000 ease-in-out mx-auto flex flex-col overflow-hidden",
+        "h-full min-h-0 transition-all duration-1000 ease-in-out mx-auto flex flex-col overflow-hidden",
         isFullScreen ? "p-0 max-w-full" : "p-8 lg:p-12 max-w-[1800px] gap-10",
       )}
     >

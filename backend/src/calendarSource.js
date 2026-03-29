@@ -20,6 +20,11 @@ export function taskMatchesActiveCalendar(taskRow, activeUrl) {
   const a = String(activeUrl).trim();
   const s = String(taskRow?.source_url || '').trim();
   const p = String(taskRow?.planner_source_url || '').trim();
+  if (!s && !p) {
+    // User-created tasks should remain visible regardless of which external
+    // calendar source is currently active.
+    return true;
+  }
   return s === a || p === a;
 }
 
@@ -79,7 +84,8 @@ export function sqlTasksForActiveCalendar(activeUrl) {
   }
   const a = String(activeUrl).trim();
   return {
-    clause: '(COALESCE(source_url, \'\') = ? OR COALESCE(planner_source_url, \'\') = ?)',
+    clause:
+      "((COALESCE(source_url, '') = '' AND COALESCE(planner_source_url, '') = '') OR COALESCE(source_url, '') = ? OR COALESCE(planner_source_url, '') = ?)",
     params: [a, a],
   };
 }

@@ -2,7 +2,6 @@ import json
 import logging
 import os
 import re
-import sqlite3
 from contextvars import ContextVar
 from datetime import date, datetime, time, timedelta, timezone
 from difflib import SequenceMatcher
@@ -26,13 +25,13 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from dotenv import load_dotenv
 from supabase import Client, create_client
 
+from backend.db_py import open_app_db
 from backend.llm_client import get_openai_chat_model
 from backend.llm_usage import invoke_openai_chat
 from backend.task_generation import generate_assignment_subtasks
 
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
-SQLITE_DB_PATH = Path(__file__).resolve().parent / "handall.db"
 load_dotenv(ROOT_ENV_FILE)
 
 if not os.getenv("SUPABASE_KEY") and os.getenv("SUPABASE_ANON_KEY"):
@@ -104,10 +103,8 @@ def _get_agent_context() -> Dict[str, Any]:
     return CURRENT_AGENT_CONTEXT.get({}) or {}
 
 
-def _open_app_db() -> sqlite3.Connection:
-    connection = sqlite3.connect(SQLITE_DB_PATH)
-    connection.row_factory = sqlite3.Row
-    return connection
+def _open_app_db():
+    return open_app_db()
 
 
 def _side_goals_from_user_record(user: Optional[Dict[str, Any]]) -> List[str]:
@@ -240,7 +237,7 @@ def _resolve_local_user(auth_user_id: Optional[str], user_metadata: Optional[Dic
         return dict(created) if created else None
 
 
-def _serialize_task_row(row: sqlite3.Row) -> Dict[str, Any]:
+def _serialize_task_row(row: Dict[str, Any]) -> Dict[str, Any]:
     task_type = (row["type"] or "working").lower()
     return {
         "id": str(row["id"]),
@@ -439,7 +436,7 @@ def _find_assignment_task(
     assignment_identifier: str,
     *,
     days: int = 60,
-) -> Tuple[Optional[sqlite3.Row], List[sqlite3.Row], Optional[str]]:
+) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]], Optional[str]]:
     token = (assignment_identifier or "").strip()
     if not token:
         return None, [], "assignment_identifier is required."

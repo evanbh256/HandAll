@@ -9,13 +9,7 @@
  * Optional: --pattern "%fake_%" with --like (uses LIKE on source_url/planner_source_url instead of exact url)
  */
 
-import { open } from 'sqlite';
-import sqlite3 from 'sqlite3';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dbPath = path.resolve(__dirname, '..', 'handall.db');
+import { dbPromise } from '../src/db.js';
 
 function assignmentKeyForRow(task) {
   if (task?.external_id && String(task.external_id).trim()) return String(task.external_id).trim();
@@ -264,8 +258,7 @@ async function main() {
     process.exit(1);
   }
 
-  const db = await open({ filename: dbPath, driver: sqlite3.Database });
-  await db.exec('PRAGMA foreign_keys = ON');
+  const db = await dbPromise;
 
   const sourceToken = useLike ? args.pattern : args.url;
 
@@ -276,7 +269,6 @@ async function main() {
     userIds = await listUsersWithMatchingTasks(db, sourceToken, useLike);
     if (userIds.length === 0) {
       console.log('No users with matching tasks.');
-      await db.close();
       return;
     }
     console.log('Users with matching tasks:', userIds.join(', '));
@@ -297,7 +289,6 @@ async function main() {
     console.log('Cleanup finished for', summaries.length, 'user(s).');
   }
 
-  await db.close();
 }
 
 main().catch((e) => {

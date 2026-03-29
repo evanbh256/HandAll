@@ -1447,7 +1447,7 @@ app.post('/api/google-calendar/connect', async (req, res) => {
 
     const sourceUrl = `google-oauth:${result.calendarId || 'primary'}`;
     await db.run(
-      'INSERT OR IGNORE INTO calendar_sources (user_id, url) VALUES (?, ?)',
+      'INSERT INTO calendar_sources (user_id, url) VALUES (?, ?) ON CONFLICT DO NOTHING',
       req.localUser.id,
       sourceUrl,
     );
@@ -1671,7 +1671,7 @@ app.post('/api/calendar-imports', async (req, res) => {
     );
 
     const trimmed = sourceUrl.trim();
-    await db.run('INSERT OR IGNORE INTO calendar_sources (user_id, url) VALUES (?, ?)', req.localUser.id, trimmed);
+    await db.run('INSERT INTO calendar_sources (user_id, url) VALUES (?, ?) ON CONFLICT DO NOTHING', req.localUser.id, trimmed);
     await db.run('UPDATE users SET active_calendar_source_url = ? WHERE id = ?', trimmed, req.localUser.id);
     console.log(
       '[handall:calendar] POST /api/calendar-imports user=%s active_set=%s events_in_payload=%s',
@@ -1776,7 +1776,7 @@ app.post('/api/user/setup', async (req, res) => {
   if (calendarUrls) {
     await db.run('DELETE FROM calendar_sources WHERE user_id = ?', uid);
     for (const url of calendarUrls) {
-      await db.run('INSERT OR IGNORE INTO calendar_sources (user_id, url) VALUES (?, ?)', uid, url);
+      await db.run('INSERT INTO calendar_sources (user_id, url) VALUES (?, ?) ON CONFLICT DO NOTHING', uid, url);
     }
     if (calendarUrls.length === 0) {
       await db.run('UPDATE users SET active_calendar_source_url = ? WHERE id = ?', '', uid);
@@ -1949,47 +1949,45 @@ app.post('/api/tasks/bulk', async (req, res) => {
   console.log(`Bulk upserting ${events.length} events for user ${uid}`);
 
   try {
-    await db.run('BEGIN IMMEDIATE TRANSACTION');
-
-    for (const event of events) {
-      const existing = await db.get(
-        'SELECT id FROM tasks WHERE user_id = ? AND (external_id = ? OR (external_id IS NULL AND title = ? AND start_time = ?))',
-        uid,
-        event.id,
-        event.title,
-        event.start,
-      );
-
-      if (existing) {
-        await db.run(
-          'UPDATE tasks SET title = ?, description = ?, start_time = ?, end_time = ?, type = ?, status = ?, external_id = ?, source_url = ? WHERE id = ?',
-          event.title,
-          event.description || null,
-          event.start,
-          event.end,
-          event.type,
-          event.completed ? 'Completed' : 'Accepted',
-          event.id,
-          event.source_url || null,
-          existing.id,
-        );
-      } else {
-        await db.run(
-          'INSERT INTO tasks (user_id, external_id, title, description, start_time, end_time, type, source_url, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    await db.withTransaction(async (tx) => {
+      for (const event of events) {
+        const existing = await tx.get(
+          'SELECT id FROM tasks WHERE user_id = ? AND (external_id = ? OR (external_id IS NULL AND title = ? AND start_time = ?))',
           uid,
           event.id,
           event.title,
-          event.description || null,
           event.start,
-          event.end,
-          event.type,
-          event.source_url || null,
-          event.completed ? 'Completed' : 'Accepted',
         );
-      }
-    }
 
-    await db.run('COMMIT');
+        if (existing) {
+          await tx.run(
+            'UPDATE tasks SET title = ?, description = ?, start_time = ?, end_time = ?, type = ?, status = ?, external_id = ?, source_url = ? WHERE id = ?',
+            event.title,
+            event.description || null,
+            event.start,
+            event.end,
+            event.type,
+            event.completed ? 'Completed' : 'Accepted',
+            event.id,
+            event.source_url || null,
+            existing.id,
+          );
+        } else {
+          await tx.run(
+            'INSERT INTO tasks (user_id, external_id, title, description, start_time, end_time, type, source_url, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            uid,
+            event.id,
+            event.title,
+            event.description || null,
+            event.start,
+            event.end,
+            event.type,
+            event.source_url || null,
+            event.completed ? 'Completed' : 'Accepted',
+          );
+        }
+      }
+    });
 
     const resolvedAfterBulk = await resolveActiveCalendarSource(db, uid);
     const allTasks = await db.all('SELECT * FROM tasks WHERE user_id = ?', uid);
@@ -2022,11 +2020,6 @@ app.post('/api/tasks/bulk', async (req, res) => {
     });
   } catch (err) {
     console.error('Bulk upsert error:', err);
-    try {
-      await db.run('ROLLBACK');
-    } catch (rollbackErr) {
-      // ignore
-    }
     res.status(500).json({ error: 'Failed to bulk sync', details: err.message });
   }
 });
