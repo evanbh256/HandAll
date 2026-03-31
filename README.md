@@ -140,6 +140,7 @@ npm install
 - **Evan Bhandari** - Advanced Calendar UI & Sync Optimization
 - **Smaran Pokharel** - Google Calendar Connect Flow
 - **Tenzing Gurung** - AI Planner & Motivation Sync Logic
+- **Sandesh Dhakal** - UI/UX & Burnout Logic
 
 ---
 
