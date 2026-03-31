@@ -6,6 +6,9 @@ package-lock.json
 *.db
 *.db-journal
 
+# Build output (contains baked-in env vars)
+frontend/dist/
+
 # Environment / Secrets
 .env
 .env.local
